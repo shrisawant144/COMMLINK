@@ -39,7 +39,7 @@ main.cpp
         |     +-- DisplayPanel
         |     +-- StatusPanel
         |
-        +-- Network components
+        +-- NetworkSession (modular UI)
         |     +-- TcpClient / TcpServer
         |     +-- UdpClient / UdpServer
         |     +-- WebSocketClient / WebSocketServer
@@ -86,7 +86,7 @@ The modular interface is built around:
 `MainWindow` acts as an orchestrator. It is responsible for:
 
 - creating UI panels
-- creating network handlers
+- owning a network session
 - connecting signals and slots
 - coordinating send/receive flows
 - updating UI status
@@ -116,6 +116,12 @@ It is a larger, more tightly coupled code path than the modular UI. New work sho
 ## 3. Network Layer
 
 The network layer lives in `src/network/` and `include/commlink/network/`.
+
+`NetworkSession` owns the modular UI's clients and servers, manages their
+connections, and routes outgoing messages to a remote endpoint, all server
+peers, or a selected peer. It reports incoming messages and errors with their
+protocol and client/server side so callers can handle them without knowing
+which adapter emitted them.
 
 Each protocol implementation is encapsulated in a dedicated QObject-based class. These classes handle:
 
@@ -189,8 +195,8 @@ The main communication pattern in the modular architecture is Qt signals and slo
 
 1. A panel emits a signal describing user intent.
 2. `MainWindow` receives that signal.
-3. `MainWindow` selects the relevant network/core service.
-4. The service emits results or errors asynchronously.
+3. `MainWindow` passes network actions to `NetworkSession`.
+4. The session forwards results or errors from the relevant protocol adapter.
 5. `MainWindow` updates the UI and persists history as needed.
 
 This keeps smaller widgets decoupled and avoids direct widget-to-widget orchestration.
@@ -201,7 +207,7 @@ The project relies heavily on Qt parent-child ownership.
 
 Typical ownership patterns:
 
-- `MainWindow` owns network components
+- `MainWindow` owns the `NetworkSession`, which owns its protocol adapters
 - `MainWindow` owns major modular UI widgets
 - lower-level Qt child objects are owned by their parent widgets/objects
 

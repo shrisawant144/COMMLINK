@@ -4,16 +4,8 @@
 #include <QAction>
 #include <QtCore/QSettings>
 #include <QtGui/QCloseEvent>
-
-// Network components
-#include "../network/tcpclient.h"
-#include "../network/tcpserver.h"
-#include "../network/udpclient.h"
-#include "../network/udpserver.h"
-#include "../network/websocketclient.h"
-#include "../network/websocketserver.h"
-#include "../network/httpclient.h"
-#include "../network/httpserver.h"
+#include <optional>
+#include "commlink/network/networksession.h"
 
 // Core components
 #include "../core/filemanager.h"
@@ -46,29 +38,28 @@
  * @subsection startup_flow Application Startup Flow
  * 
  * 1. Constructor is called from main()
- * 2. initializeNetworkComponents() - Creates all 8 network objects (4 clients + 4 servers)
+ * 2. setupNetworkConnections() - Connects signals from the NetworkSession
  * 3. setupUI() - Creates all 5 UI panels
  * 4. setupConnections() - Wires UI panel signals to MainWindow slots
- * 5. Network component signals are already connected in initializeNetworkComponents()
- * 6. loadSettings() - Restores window state
+ * 5. loadSettings() - Restores window state
  * 
  * @subsection connection_flow Connection Flow
  * 
  * User clicks "Connect" → ConnectionPanel emits connectRequested() → 
- * MainWindow::onConnectRequested() → Network component::connectToHost() →
- * Network component emits connected() → MainWindow::updateStatus() → UI updated
+ * MainWindow::onConnectRequested() → NetworkSession::connectClient() →
+ * NetworkSession emits clientStateChanged() → MainWindow::updateStatus()
  * 
  * @subsection send_flow Message Sending Flow
  * 
  * User types message → Clicks "Send" → MessagePanel emits sendRequested() →
  * MainWindow::onSendRequested() → Validates input → Parses to DataMessage →
- * Network component::sendMessage() → Serializes → Network transmission →
+ * NetworkSession routes the message to the appropriate protocol adapter →
  * UI updated + Database saved
  * 
  * @subsection receive_flow Message Receiving Flow
  * 
- * Network data arrives → Network component::onReadyRead() → Deserializes →
- * Network component emits messageReceived() → MainWindow::onDataReceived() →
+ * A protocol adapter receives and decodes a message →
+ * NetworkSession emits messageReceived() → MainWindow::onDataReceived() →
  * DisplayPanel updated + Database saved + Logged
  * 
  * @see @ref CODE_FLOW.md for detailed flow documentation
@@ -93,9 +84,9 @@ private slots:
      * 1. Receives connectRequested() signal from ConnectionPanel
      * 2. Validates user inputs (host, port)
      * 3. Gets protocol, host, port from ConnectionPanel
-     * 4. Calls appropriate network client's connectToHost()
+     * 4. Delegates to NetworkSession::connectClient()
      * 5. Connection happens asynchronously
-     * 6. When connected, network component emits connected() signal
+     * 6. When connected, NetworkSession emits clientStateChanged()
      * 7. MainWindow::updateStatus() is called to update UI
      * 
      * @note All network connections are asynchronous and non-blocking
@@ -107,7 +98,7 @@ private slots:
      * 
      * @flow
      * 1. Receives disconnectRequested() signal
-     * 2. Calls network client's disconnect() method
+     * 2. Delegates to NetworkSession::disconnectClient()
      * 3. Updates UI connection state
      */
     void onDisconnectRequested();
@@ -126,7 +117,7 @@ private slots:
      * @flow
      * 1. Receives startServerRequested() signal
      * 2. Gets protocol and port from ServerPanel
-     * 3. Calls appropriate network server's startServer(port)
+     * 3. Delegates to NetworkSession::startServer()
      * 4. Server starts listening on specified port
      * 5. Updates UI to show server is running
      */
@@ -163,7 +154,7 @@ private slots:
      * 6. Checks send mode (Client or Server)
      * 7. If Client mode:
      *    - Gets protocol from ConnectionPanel
-     *    - Calls appropriate network client's sendMessage()
+     *    - Routes through NetworkSession to the appropriate client
      *    - Network component serializes DataMessage to bytes
      *    - Bytes sent over network
      * 8. If Server mode:
@@ -207,28 +198,10 @@ private slots:
     
     // Network event handlers
     /**
-     * @brief Handles incoming data from network components
-     * 
-     * @param msg The received DataMessage
-     * @param source Source address/identifier (e.g., "127.0.0.1:5000")
-     * @param timestamp Timestamp when message was received
-     * 
-     * Flow:
-     * 1. Receives messageReceived() signal from network component
-     * 2. Network component has already deserialized bytes to DataMessage
-     * 3. Determines protocol from sender object
-     * 4. Converts DataMessage to display string using toDisplayString()
-     * 5. Appends to DisplayPanel (received messages area)
-     * 6. Logs the received message
-     * 7. Parses source to extract host and port
-     * 8. Saves to database via MessageHistoryManager
-     * 9. Updates status panel
-     * 
-     * @note This slot is connected to all network components (8 total)
-     * @note DataMessage is already deserialized by the network component
-     * @see TcpClient::onReadyRead() for deserialization example
+     * @brief Displays and persists a decoded message from the network session.
      */
-    void onDataReceived(const DataMessage &msg, const QString &source, const QString &timestamp);
+    void onDataReceived(NetworkSession::Transport transport, const DataMessage& msg,
+                        const QString& source, const QString& timestamp);
     
     /**
      * @brief Handles client connection event from servers
@@ -247,7 +220,7 @@ private slots:
      * 
      * Displays error in status panel and logs it
      */
-    void onNetworkError(const QString &error);
+    void onNetworkError(NetworkSession::Transport transport, const QString& error);
     
     /**
      * @brief Handles HTTP polling toggle
@@ -300,30 +273,11 @@ private:
      * - DisplayPanel::exportMessagesRequested → MainWindow::onExportMessagesRequested
      * - And more...
      * 
-     * @note Network component signals are connected in initializeNetworkComponents()
+     * @note Network session signals are connected in setupNetworkConnections().
      */
     void setupConnections();
     
-    /**
-     * @brief Initializes all network components
-     * 
-     * Flow:
-     * 1. Creates all 8 network objects (4 clients + 4 servers):
-     *    - TcpClient, TcpServer
-     *    - UdpClient, UdpServer
-     *    - WebSocketClient, WebSocketServer
-     *    - HttpClient, HttpServer
-     * 2. Connects network component signals to MainWindow slots:
-     *    - connected() → updateStatus()
-     *    - messageReceived() → onDataReceived()
-     *    - errorOccurred() → onNetworkError()
-     *    - clientConnected() → onClientConnected()
-     *    - clientDisconnected() → onClientDisconnected()
-     * 
-     * @note All network components are created with MainWindow as parent
-     * @note Signals are connected immediately, ready for use
-     */
-    void initializeNetworkComponents();
+    void setupNetworkConnections();
     
     /**
      * @brief Saves application settings
@@ -359,7 +313,7 @@ private:
     qint64 httpElapsed = -1;
     ReplayEngine replay;
     quint64 replayHttpRequestId = 0;
-    QObject* replayTransport = nullptr;
+    std::optional<NetworkSession::Transport> replayTransport;
     QString replayText;
     DataFormatType replayFormat = DataFormatType::TEXT;
     bool replayDispatch = false;
@@ -381,15 +335,7 @@ private:
     QAction *darkModeAction;
     QAction *autoModeAction;
 
-    // Network components
-    TcpClient *tcpClient;
-    TcpServer *tcpServer;
-    UdpClient *udpClient;
-    UdpServer *udpServer;
-    WebSocketClient *wsClient;
-    WebSocketServer *wsServer;
-    HttpClient *httpClient;
-    HttpServer *httpServer;
+    NetworkSession* const networkSession;
 
     // Business logic
     MessageHistoryManager historyManager;

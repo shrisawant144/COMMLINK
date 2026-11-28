@@ -17,6 +17,7 @@ target_link_libraries(commlink_core Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_M
 
 # Network library
 add_library(commlink_network STATIC
+    network/networksession.cpp
     network/tcpclient.cpp
     network/tcpserver.cpp
     network/udpclient.cpp
@@ -25,6 +26,7 @@ add_library(commlink_network STATIC
     network/websocketserver.cpp
     network/httpclient.cpp
     network/httpserver.cpp
+    ${CMAKE_SOURCE_DIR}/include/commlink/network/networksession.h
     ${CMAKE_SOURCE_DIR}/include/commlink/network/tcpclient.h
     ${CMAKE_SOURCE_DIR}/include/commlink/network/tcpserver.h
     ${CMAKE_SOURCE_DIR}/include/commlink/network/udpclient.h

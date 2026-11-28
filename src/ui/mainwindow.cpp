@@ -16,9 +16,7 @@
 #include <QtWidgets/QScroller>
 #include <QtWidgets/QTableWidgetItem>
 #include <QtWidgets/QAbstractItemView>
-#include <QtNetwork/QTcpSocket>
 #include <QtNetwork/QHostAddress>
-#include <QtWebSockets/QWebSocket>
 #include <QtGui/QIcon>
 #include <QtGui/QKeySequence>
 #include <QtCore/QJsonDocument>
@@ -28,6 +26,21 @@
 #include "commlink/core/exportmanager.h"
 
 namespace {
+using Protocol = NetworkSession::Protocol;
+using Side = NetworkSession::Side;
+using Transport = NetworkSession::Transport;
+constexpr Transport httpClientTransport{Protocol::Http, Side::Client};
+
+Protocol protocolForLabel(const QString& label) {
+    if (label == "TCP" || label == "TCP Server")
+        return Protocol::Tcp;
+    if (label == "UDP" || label == "UDP Server")
+        return Protocol::Udp;
+    if (label == "WebSocket" || label == "WebSocket Server")
+        return Protocol::WebSocket;
+    return Protocol::Http;
+}
+
 QString endpointLabel(const QString& host, int port) {
     if (host.contains("://") || port <= 0)
         return host;
@@ -43,7 +56,7 @@ QString endpointLabel(const QString& host, int port) {
  * 
  * 1. Set window properties (title, icon, size)
  * 2. Initialize database (MessageHistoryManager)
- * 3. initializeNetworkComponents() - Creates all 8 network objects and wires their signals
+ * 3. Connect the network session signals
  * 4. setupUI() - Creates all 5 UI panels and arranges layout
  * 5. setupMenuBar() - Creates menu bar with theme options
  * 6. setupShortcuts() - Configures keyboard shortcuts
@@ -51,9 +64,7 @@ QString endpointLabel(const QString& host, int port) {
  * 8. loadSettings() - Restores window geometry and preferences
  * 9. Initialize theme manager and apply theme
  * 
- * @note Network component signals are connected in initializeNetworkComponents()
  * @note UI panel signals are connected in setupConnections()
- * @note Order matters: network components must be created before UI panels
  */
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -67,14 +78,7 @@ MainWindow::MainWindow(QWidget *parent)
     , lightModeAction(nullptr)
     , darkModeAction(nullptr)
     , autoModeAction(nullptr)
-    , tcpClient(nullptr)
-    , tcpServer(nullptr)
-    , udpClient(nullptr)
-    , udpServer(nullptr)
-    , wsClient(nullptr)
-    , wsServer(nullptr)
-    , httpClient(nullptr)
-    , httpServer(nullptr)
+    , networkSession(new NetworkSession(this))
 {
     setWindowTitle("CommLink - Network Communication Tool (Modular)");
     
@@ -98,7 +102,7 @@ MainWindow::MainWindow(QWidget *parent)
             "Please check file permissions and disk space.");
     }
     
-    initializeNetworkComponents();
+    setupNetworkConnections();
     setupUI();
     setupMenuBar();
     setupShortcuts();
@@ -114,91 +118,27 @@ MainWindow::MainWindow(QWidget *parent)
     logMessage("CommLink started successfully", "[INFO] ");
 }
 
-/**
- * @brief Initializes all network components and wires their signals
- * 
- * Flow:
- * 1. Creates all 8 network objects (4 clients + 4 servers)
- * 2. Connects network component signals to MainWindow slots:
- *    - connected() → updateStatus()
- *    - disconnected() → updateStatus()
- *    - messageReceived() → onDataReceived()
- *    - errorOccurred() → onNetworkError()
- *    - clientConnected() → onClientConnected() (servers only)
- *    - clientDisconnected() → onClientDisconnected() (servers only)
- * 
- * @note All network components are created with MainWindow as parent
- * @note Parent-child relationship ensures automatic cleanup
- * @note Signals are connected immediately, ready for use
- */
-void MainWindow::initializeNetworkComponents()
+void MainWindow::setupNetworkConnections()
 {
-    // TCP
-    tcpClient = new TcpClient(this);
-    tcpServer = new TcpServer(this);
-    
-    // UDP
-    udpClient = new UdpClient(this);
-    udpServer = new UdpServer(this);
-    
-    // WebSocket
-    wsClient = new WebSocketClient(this);
-    wsServer = new WebSocketServer(this);
-    
-    // HTTP
-    httpClient = new HttpClient(this);
-    httpServer = new HttpServer(this);
-    
-    // Connect TCP client signals
-    connect(tcpClient, &TcpClient::connected, this, &MainWindow::updateStatus);
-    connect(tcpClient, &TcpClient::disconnected, this, &MainWindow::updateStatus);
-    connect(tcpClient, &TcpClient::messageReceived, this, &MainWindow::onDataReceived);
-    connect(tcpClient, &TcpClient::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect UDP client signals
-    connect(udpClient, &UdpClient::connected, this, &MainWindow::updateStatus);
-    connect(udpClient, &UdpClient::disconnected, this, &MainWindow::updateStatus);
-    connect(udpClient, &UdpClient::messageReceived, this, &MainWindow::onDataReceived);
-    connect(udpClient, &UdpClient::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect WebSocket client signals
-    connect(wsClient, &WebSocketClient::connected, this, &MainWindow::updateStatus);
-    connect(wsClient, &WebSocketClient::disconnected, this, &MainWindow::updateStatus);
-    connect(wsClient, &WebSocketClient::messageReceived, this, &MainWindow::onDataReceived);
-    connect(wsClient, &WebSocketClient::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect HTTP client signals
-    connect(httpClient, &HttpClient::connected, this, &MainWindow::updateStatus);
-    connect(httpClient, &HttpClient::disconnected, this, &MainWindow::updateStatus);
-    connect(httpClient, &HttpClient::responseReceived, this, &MainWindow::onDataReceived);
-    connect(httpClient, &HttpClient::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect TCP server signals
-    connect(tcpServer, &TcpServer::clientConnected, this, &MainWindow::onClientConnected);
-    connect(tcpServer, &TcpServer::clientDisconnected, this, &MainWindow::onClientDisconnected);
-    connect(tcpServer, &TcpServer::messageReceived, this, &MainWindow::onDataReceived);
-    connect(tcpServer, &TcpServer::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect UDP server signals
-    connect(udpServer, &UdpServer::peerDiscovered, this, &MainWindow::onClientConnected);
-    connect(udpServer, &UdpServer::messageReceived, this, &MainWindow::onDataReceived);
-    connect(udpServer, &UdpServer::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect WebSocket server signals
-    connect(wsServer, &WebSocketServer::clientConnected, this, &MainWindow::onClientConnected);
-    connect(wsServer, &WebSocketServer::clientDisconnected, this, &MainWindow::onClientDisconnected);
-    connect(wsServer, &WebSocketServer::messageReceived, this, &MainWindow::onDataReceived);
-    connect(wsServer, &WebSocketServer::errorOccurred, this, &MainWindow::onNetworkError);
-    
-    // Connect HTTP server signals
-    connect(httpServer, &HttpServer::clientConnected, this, &MainWindow::onClientConnected);
-    connect(httpServer, &HttpServer::clientDisconnected, this, &MainWindow::onClientDisconnected);
-    connect(httpServer, &HttpServer::messageReceived, this, &MainWindow::onDataReceived);
-    connect(httpServer, &HttpServer::errorOccurred, this, &MainWindow::onNetworkError);
-
-    connect(wsClient, &WebSocketClient::diagnostic, this,
+    connect(networkSession, &NetworkSession::clientStateChanged, this, &MainWindow::updateStatus);
+    connect(networkSession, &NetworkSession::messageReceived, this, &MainWindow::onDataReceived);
+    connect(networkSession, &NetworkSession::errorOccurred, this, &MainWindow::onNetworkError);
+    connect(networkSession, &NetworkSession::peerConnected, this, &MainWindow::onClientConnected);
+    connect(networkSession, &NetworkSession::peerDisconnected, this,
+            &MainWindow::onClientDisconnected);
+    connect(networkSession, &NetworkSession::clientDisconnected, this, [this](Protocol protocol) {
+        if (!(replayTransport == Transport{protocol, Side::Client}))
+            return;
+        switch (protocol) {
+        case Protocol::Tcp: replay.stop("TCP disconnected"); break;
+        case Protocol::Udp: replay.stop("UDP endpoint closed"); break;
+        case Protocol::WebSocket: replay.stop("WebSocket disconnected"); break;
+        case Protocol::Http: replay.stop("HTTP client closed"); break;
+        }
+    });
+    connect(networkSession, &NetworkSession::webSocketDiagnostic, this,
             [this](const QString& description) { logMessage(description, "[WS] "); });
-    connect(httpClient, &HttpClient::responseInspected, this,
+    connect(networkSession, &NetworkSession::httpResponseInspected, this,
             [this](const QByteArray& payload, const QString& url, int status,
                    const QVariantMap& headers, qint64 elapsed, const QString& error,
                    bool complete) {
@@ -213,23 +153,7 @@ void MainWindow::initializeNetworkComponents()
                         DataMessage::deserialize(payload, DataFormatType::BINARY), "ERROR", "HTTP",
                         url, details, elapsed);
             });
-    connect(tcpClient, &TcpClient::disconnected, this, [this] {
-        if (replayTransport == tcpClient)
-            replay.stop("TCP disconnected");
-    });
-    connect(udpClient, &UdpClient::disconnected, this, [this] {
-        if (replayTransport == udpClient)
-            replay.stop("UDP endpoint closed");
-    });
-    connect(wsClient, &WebSocketClient::disconnected, this, [this] {
-        if (replayTransport == wsClient)
-            replay.stop("WebSocket disconnected");
-    });
-    connect(httpClient, &HttpClient::disconnected, this, [this] {
-        if (replayTransport == httpClient)
-            replay.stop("HTTP client closed");
-    });
-    connect(httpClient, &HttpClient::requestQueued, this,
+    connect(networkSession, &NetworkSession::httpRequestQueued, this,
             [this](quint64, const DataMessage& message, const QString& method, const QString& url,
                    bool polling) {
                 sendFailed = false;
@@ -241,17 +165,19 @@ void MainWindow::initializeNetworkComponents()
                 logMessage(QString("Queued HTTP %1 to %2").arg(method, url), "[SEND] ");
                 recordMessage("sent", "HTTP", url, 0, message, "HTTP " + method + " " + url);
             });
-    connect(httpClient, &HttpClient::responseForRequest, this,
+    connect(networkSession, &NetworkSession::httpResponseForRequest, this,
             [this](quint64 id, const QByteArray& body) {
-                if (replay.isActive() && replayTransport == httpClient && id == replayHttpRequestId)
+                if (replay.isActive() && replayTransport == httpClientTransport &&
+                    id == replayHttpRequestId)
                     replay.receive(body);
             });
-    connect(httpClient, &HttpClient::requestFailed, this, [this](quint64 id, const QString& error) {
-        if (replay.isActive() && replayTransport == httpClient && id == replayHttpRequestId)
+    connect(networkSession, &NetworkSession::httpRequestFailed, this, [this](quint64 id, const QString& error) {
+        if (replay.isActive() && replayTransport == httpClientTransport &&
+                    id == replayHttpRequestId)
             replay.stop(error);
     });
     // HTTP-specific signals
-    connect(httpClient, &HttpClient::pollingStopped, this, [this](const QString& reason) {
+    connect(networkSession, &NetworkSession::httpPollingStopped, this, [this](const QString& reason) {
         logMessage(QString("HTTP polling stopped: %1").arg(reason), "[WARN] ");
         statusPanel->setStatusMessage("HTTP polling stopped: " + reason);
     });
@@ -475,27 +401,19 @@ void MainWindow::setupConnections()
             logMessage("Replay input is invalid", "[ERROR] ");
             return;
         }
-        const auto protocol = serverPanel->sendTarget() == ServerPanel::RemoteServer
-                                  ? connectionPanel->getProtocol()
-                                  : serverPanel->getProtocol();
         if (serverPanel->sendTarget() == ServerPanel::RemoteServer) {
-            replayTransport = protocol == "TCP"         ? static_cast<QObject*>(tcpClient)
-                              : protocol == "UDP"       ? static_cast<QObject*>(udpClient)
-                              : protocol == "WebSocket" ? static_cast<QObject*>(wsClient)
-                                                        : static_cast<QObject*>(httpClient);
-            if (protocol != "HTTP" && !connectionPanel->isConnected()) {
+            const auto protocol = protocolForLabel(connectionPanel->getProtocol());
+            if (protocol != Protocol::Http && !connectionPanel->isConnected()) {
                 logMessage("Connect before replay", "[ERROR] ");
                 return;
             }
+            replayTransport = Transport{protocol, Side::Client};
         } else {
             if (!serverPanel->isServerRunning() || serverPanel->getClientCount() == 0) {
                 logMessage("A server with clients is required for replay", "[ERROR] ");
                 return;
             }
-            replayTransport = protocol == "TCP Server"         ? static_cast<QObject*>(tcpServer)
-                              : protocol == "UDP Server"       ? static_cast<QObject*>(udpServer)
-                              : protocol == "WebSocket Server" ? static_cast<QObject*>(wsServer)
-                                                               : static_cast<QObject*>(httpServer);
+            replayTransport = Transport{protocolForLabel(serverPanel->getProtocol()), Side::Server};
         }
         QString error;
         config["expected"] =
@@ -632,63 +550,45 @@ void MainWindow::onConnectRequested()
         return;
     }
     
-    QString protocol = connectionPanel->getProtocol();
-    QString host = expandWorkspace(connectionPanel->getHost());
+    const auto protocol = protocolForLabel(connectionPanel->getProtocol());
+    const QString host = expandWorkspace(connectionPanel->getHost());
     if (host.isEmpty())
         return;
     activeClientEndpoint = host;
     configureTransports();
-    int port = connectionPanel->getPort();
-    DataFormatType format = messagePanel->getFormat();
-    
-    if (protocol == "TCP") {
-        tcpClient->setFormat(format);
-        tcpClient->connectToHost(host, static_cast<quint16>(port));
+    const int port = connectionPanel->getPort();
+    if (!networkSession->connectClient(protocol, host, quint16(port), messagePanel->getFormat())) {
+        QMessageBox::warning(this, "Connection Error", "Failed to connect via UDP");
+        return;
+    }
+
+    switch (protocol) {
+    case Protocol::Tcp:
         logMessage(QString("Connecting to TCP server at %1:%2").arg(host).arg(port), "[CONNECT] ");
-        // Status will be updated when connected() signal is emitted
-    } else if (protocol == "UDP") {
-        udpClient->setFormat(format);
-        if (udpClient->connectToHost(host, static_cast<quint16>(port))) {
-            logMessage(QString("Configuring UDP endpoint at %1:%2").arg(host).arg(port),
-                       "[CONNECT] ");
-        } else {
-            QMessageBox::warning(this, "Connection Error", "Failed to connect via UDP");
-        }
-    } else if (protocol == "WebSocket") {
-        wsClient->setFormat(format);
-        wsClient->connectToServer(host);
+        break;
+    case Protocol::Udp:
+        logMessage(QString("Configuring UDP endpoint at %1:%2").arg(host).arg(port), "[CONNECT] ");
+        break;
+    case Protocol::WebSocket:
         logMessage(QString("Connecting to WebSocket server at %1").arg(host), "[CONNECT] ");
-        // Status will be updated when connected() signal is emitted
-    } else if (protocol == "HTTP") {
-        httpClient->setFormat(format);
-        httpClient->setConnected(true);
+        break;
+    case Protocol::Http:
         connectionPanel->setConnectionState(true);
         logMessage(QString("HTTP client ready for %1").arg(host), "[CONNECT] ");
-        
-        // Start polling if enabled
         if (connectionPanel->isHttpPollingEnabled()) {
-            httpClient->startPolling(host, 2000);
+            networkSession->startHttpPolling(host);
             logMessage("HTTP long-polling enabled", "[HTTP] ");
         }
+        break;
     }
 }
 
 void MainWindow::onDisconnectRequested()
 {
     replay.stop("Connection closed");
-    QString protocol = connectionPanel->getProtocol();
-    
-    if (protocol == "TCP") {
-        tcpClient->disconnect();
-    } else if (protocol == "UDP") {
-        udpClient->disconnect();
-    } else if (protocol == "WebSocket") {
-        wsClient->disconnect();
-    } else if (protocol == "HTTP") {
-        httpClient->stopPolling();
-        httpClient->disconnect();
-    }
-    
+    const QString protocol = connectionPanel->getProtocol();
+    networkSession->disconnectClient(protocolForLabel(protocol));
+
     connectionPanel->setConnectionState(false);
     updateStatus();
     logMessage(QString("Disconnected from %1 server").arg(protocol), "[DISCONNECT] ");
@@ -696,15 +596,8 @@ void MainWindow::onDisconnectRequested()
 
 void MainWindow::onClientProtocolChanged(const QString &protocol)
 {
-    // Disconnect all clients when switching protocols
-    if (tcpClient->isConnected()) tcpClient->disconnect();
-    if (udpClient->isConnected()) udpClient->disconnect();
-    if (wsClient->isConnected()) wsClient->disconnect();
-    if (httpClient->isConnected()) {
-        httpClient->stopPolling();
-        httpClient->disconnect();
-    }
-    
+    networkSession->disconnectClients(true);
+
     connectionPanel->setConnectionState(false);
     updateStatus();
     statusPanel->setProtocolInfo(protocol, serverPanel->getProtocol());
@@ -717,26 +610,11 @@ void MainWindow::onStartServerRequested()
     configureTransports();
     QString protocol = serverPanel->getProtocol();
     int port = serverPanel->getPort();
-    quint16 serverPort = static_cast<quint16>(port);
-    QHostAddress bindAddress = serverPanel->getBindAddress();
-    QString bindAddressText = serverPanel->getBindAddressText();
-    DataFormatType format = messagePanel->getFormat();
-    
-    bool success = false;
-    if (protocol == "TCP Server") {
-        tcpServer->setFormat(format);
-        success = tcpServer->startServer(serverPort, bindAddress);
-    } else if (protocol == "UDP Server") {
-        udpServer->setFormat(format);
-        success = udpServer->startServer(serverPort, bindAddress);
-    } else if (protocol == "WebSocket Server") {
-        wsServer->setFormat(format);
-        success = wsServer->startServer(serverPort, bindAddress);
-    } else if (protocol == "HTTP Server") {
-        httpServer->setFormat(format);
-        success = httpServer->startServer(serverPort, bindAddress);
-    }
-    
+    const QString bindAddressText = serverPanel->getBindAddressText();
+    const bool success = networkSession->startServer(protocolForLabel(protocol), quint16(port),
+                                                     serverPanel->getBindAddress(),
+                                                     messagePanel->getFormat());
+
     if (success) {
         serverPanel->setServerState(true);
         statusPanel->setServerStatus("Running", true);
@@ -753,21 +631,10 @@ void MainWindow::onStartServerRequested()
 
 void MainWindow::onStopServerRequested()
 {
-    if (replayTransport == tcpServer || replayTransport == udpServer ||
-        replayTransport == wsServer || replayTransport == httpServer)
+    if (replayTransport && replayTransport->side == Side::Server)
         replay.stop("Server stopped");
-    QString protocol = serverPanel->getProtocol();
-    
-    if (protocol == "TCP Server") {
-        tcpServer->stopServer();
-    } else if (protocol == "UDP Server") {
-        udpServer->stopServer();
-    } else if (protocol == "WebSocket Server") {
-        wsServer->stopServer();
-    } else if (protocol == "HTTP Server") {
-        httpServer->stopServer();
-    }
-    
+    const QString protocol = serverPanel->getProtocol();
+    networkSession->stopServer(protocolForLabel(protocol));
     serverPanel->setServerState(false);
     serverPanel->clearClients();
     statusPanel->setServerStatus("Stopped", false);
@@ -777,12 +644,8 @@ void MainWindow::onStopServerRequested()
 
 void MainWindow::onServerProtocolChanged(const QString &protocol)
 {
-    // Stop all servers when switching protocols
-    if (tcpServer->isListening()) tcpServer->stopServer();
-    if (udpServer->isListening()) udpServer->stopServer();
-    if (wsServer->isListening()) wsServer->stopServer();
-    if (httpServer->isListening()) httpServer->stopServer();
-    
+    networkSession->stopServers();
+
     // Clear client lists
     serverPanel->clearClients();
     
@@ -807,41 +670,7 @@ void MainWindow::onSendModeChanged(const QString &mode)
     logMessage(QString("Send mode changed to %1").arg(mode), "[INFO] ");
 }
 
-/**
- * @brief Handles message send request - Complete send flow
- * 
- * Flow:
- * 1. Receives sendRequested() signal from MessagePanel
- * 2. Gets message text and format from MessagePanel
- * 3. Validates message is not empty
- * 4. Validates input format (JSON syntax, hex format, etc.)
- * 5. Parses input string to QVariant using DataMessage::parseInput()
- *    - JSON: QJsonDocument
- *    - XML/CSV/TEXT: QString
- *    - BINARY/HEX: QByteArray
- * 6. Creates DataMessage object with format and parsed data
- * 7. Checks send mode (Client or Server)
- * 
- * 8. If Client mode:
- *    - Gets protocol from ConnectionPanel
- *    - Calls appropriate network client's sendMessage(msg)
- *    - Network component serializes DataMessage to bytes
- *    - Bytes sent over network (asynchronous)
- * 
- * 9. If Server mode (Broadcast or Selected):
- *    - Gets protocol from ServerPanel
- *    - Broadcast: Sends to all connected clients
- *    - Selected: Sends to specific client
- * 
- * 10. Updates DisplayPanel with sent message
- * 11. Logs the action
- * 12. Saves to database via MessageHistoryManager
- * 
- * @note All network operations are asynchronous
- * @note Message serialization format depends on DataFormatType
- * @see DataMessage::serialize() for serialization details
- */
-// Message handlers
+// Prepare the payload, route it through the network session, and update the UI.
 void MainWindow::onSendRequested()
 {
     if (replay.isActive() && !replayDispatch)
@@ -882,147 +711,77 @@ void MainWindow::onSendRequested()
         msg = DataMessage::deserialize(messageText.toUtf8(), format);
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
 
-    auto sendTarget = serverPanel->sendTarget();
-
-    // SERVER-SIDE SENDING
+    const auto sendTarget = serverPanel->sendTarget();
     if (sendTarget != ServerPanel::RemoteServer) {
-        QString serverProto = serverPanel->getProtocol();
-
+        const QString serverLabel = serverPanel->getProtocol();
+        const auto protocol = protocolForLabel(serverLabel);
+        const QString name = NetworkSession::protocolName(protocol);
         if (sendTarget == ServerPanel::Broadcast) {
-            // BROADCAST TO ALL CLIENTS
-            if (serverProto == "TCP Server" && tcpServer->isListening()) {
-                tcpServer->sendToAll(msg);
-                displayPanel->appendSentMessage(QString("[%1] → TCP Server Broadcast:\n%2").arg(timestamp, messageText));
-                logMessage("TCP Server broadcast to all clients", "[SEND] ");
-                recordMessage("sent", "TCP", "broadcast", serverPanel->getPort(), msg);
-            } else if (serverProto == "WebSocket Server" && wsServer->isListening()) {
-                wsServer->sendToAll(msg);
-                displayPanel->appendSentMessage(QString("[%1] → WebSocket Server Broadcast:\n%2").arg(timestamp, messageText));
-                logMessage("WebSocket Server broadcast to all clients", "[SEND] ");
-                recordMessage("sent", "WebSocket", "broadcast", serverPanel->getPort(), msg);
-            } else if (serverProto == "UDP Server" && udpServer->isListening()) {
-                udpServer->sendToAll(msg);
-                displayPanel->appendSentMessage("UDP broadcast to observed peers: " + messageText);
-                recordMessage("sent", "UDP", "broadcast", serverPanel->getPort(), msg);
-            } else if (serverProto == "HTTP Server" && httpServer->isListening()) {
-                httpServer->queueMessageForAll(msg);
-                displayPanel->appendSentMessage(QString("[%1] → HTTP Server Broadcast (queued):\n%2").arg(timestamp, messageText));
-                logMessage("HTTP Server queued broadcast", "[SEND] ");
-                recordMessage("sent", "HTTP", "broadcast", serverPanel->getPort(), msg);
-            } else {
+            if (!networkSession->broadcast(protocol, msg)) {
                 fail("Server not listening");
-            }
-        } else {
-            // SEND TO SELECTED CLIENT
-            QString targetClient = serverPanel->getTargetClient();
-            if (targetClient.isEmpty()) {
-                fail("No client selected");
                 return;
             }
-            
-            bool sent = false;
-            if (serverProto == "TCP Server" && tcpServer->isListening()) {
-                QTcpSocket* client = tcpServer->findClientByAddress(targetClient);
-                if (client) {
-                    tcpServer->sendToClient(client, msg);
-                    sent = true;
-                }
-            } else if (serverProto == "WebSocket Server" && wsServer->isListening()) {
-                QWebSocket* client = wsServer->findClientByAddress(targetClient);
-                if (client) {
-                    wsServer->sendToClient(client, msg);
-                    sent = true;
-                }
-            } else if (serverProto == "UDP Server" && udpServer->isListening()) {
-                const int colon = targetClient.lastIndexOf(':');
-                if (colon > 0) {
-                    QHostAddress addr(targetClient.left(colon));
-                    quint16 port = targetClient.mid(colon + 1).toUShort();
-                    udpServer->sendTo(addr, port, msg);
-                    sent = true;
-                }
-            } else if (serverProto == "HTTP Server" && httpServer->isListening()) {
-                QTcpSocket* client = httpServer->findClientByAddress(targetClient);
-                if (client) {
-                    httpServer->queueMessageForClient(client, msg);
-                    sent = true;
-                }
-            }
-            
-            if (sent) {
-                displayPanel->appendSentMessage(QString("[%1] → %2 to %3:\n%4").arg(timestamp, serverProto, targetClient, messageText));
-                logMessage(QString("%1 sent to %2").arg(serverProto, targetClient), "[SEND] ");
-                // Strip " Server" suffix for database (CHECK constraint requires TCP/UDP/WebSocket/HTTP only)
-                QString dbProtocol = serverProto;
-                dbProtocol.remove(" Server");
-                const int colon = targetClient.lastIndexOf(':');
-                recordMessage("sent", dbProtocol,
-                              colon > 0 ? targetClient.left(colon) : targetClient,
-                              colon > 0 ? targetClient.mid(colon + 1).toInt() : 0, msg);
+            if (protocol == Protocol::Udp) {
+                displayPanel->appendSentMessage("UDP broadcast to observed peers: " + messageText);
             } else {
-                fail("Client not found or disconnected");
+                const bool queued = protocol == Protocol::Http;
+                const QString label = serverLabel + (queued ? " Broadcast (queued)" : " Broadcast");
+                displayPanel->appendSentMessage(
+                    QString("[%1] → %2:\n%3").arg(timestamp, label, messageText));
+                logMessage(serverLabel + (queued ? " queued broadcast" : " broadcast to all clients"),
+                           "[SEND] ");
             }
+            recordMessage("sent", name, "broadcast", serverPanel->getPort(), msg);
+            return;
         }
+
+        const QString peer = serverPanel->getTargetClient();
+        if (peer.isEmpty()) {
+            fail("No client selected");
+            return;
+        }
+        if (!networkSession->sendToPeer(protocol, peer, msg)) {
+            fail("Client not found or disconnected");
+            return;
+        }
+        displayPanel->appendSentMessage(
+            QString("[%1] → %2 to %3:\n%4").arg(timestamp, serverLabel, peer, messageText));
+        logMessage(QString("%1 sent to %2").arg(serverLabel, peer), "[SEND] ");
+        const int colon = peer.lastIndexOf(':');
+        recordMessage("sent", name, colon > 0 ? peer.left(colon) : peer,
+                      colon > 0 ? peer.mid(colon + 1).toInt() : 0, msg);
         return;
     }
 
-    // CLIENT-SIDE SENDING
-    QString proto = connectionPanel->getProtocol();
-    
-    if (proto == "HTTP") {
-        QString url = expandWorkspace(connectionPanel->getHost());
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "http://" + url;
-        }
-        
-        QString methodStr = connectionPanel->getHttpMethod();
-        HttpClient::Method method = HttpClient::POST;
-        if (methodStr == "GET") method = HttpClient::GET;
-        else if (methodStr == "POST") method = HttpClient::POST;
-        else if (methodStr == "PUT") method = HttpClient::PUT;
-        else if (methodStr == "DELETE") method = HttpClient::DELETE;
-        else if (methodStr == "PATCH") method = HttpClient::PATCH;
-        else if (methodStr == "HEAD") method = HttpClient::HEAD;
-        else if (methodStr == "OPTIONS") method = HttpClient::OPTIONS;
-
+    const QString label = connectionPanel->getProtocol();
+    const auto protocol = protocolForLabel(label);
+    if (protocol == Protocol::Http) {
+        const QString url = expandWorkspace(connectionPanel->getHost());
         configureTransports();
-        const auto requestId = httpClient->sendRequest(url, method, msg);
+        const auto requestId =
+            networkSession->sendHttpRequest(url, connectionPanel->getHttpMethod(), msg);
         if (replayDispatch)
             replayHttpRequestId = requestId;
-    } else if (proto == "WebSocket" && wsClient->isConnected()) {
-        wsClient->sendMessage(msg);
-        displayPanel->appendSentMessage(QString("[%1] → WebSocket to %2:\n%3").arg(timestamp, connectionPanel->getHost(), messageText));
-        logMessage("Sent via WebSocket", "[SEND] ");
-        recordMessage("sent", "WebSocket", activeClientEndpoint, 0, msg);
-    } else if (proto == "TCP" && tcpClient->isConnected()) {
-        tcpClient->sendMessage(msg);
-        displayPanel->appendSentMessage(QString("[%1] → TCP to %2:%3:\n%4").arg(timestamp, connectionPanel->getHost()).arg(connectionPanel->getPort()).arg(messageText));
-        logMessage("Sent via TCP", "[SEND] ");
-        recordMessage("sent", "TCP", activeClientEndpoint, connectionPanel->getPort(), msg);
-    } else if (proto == "UDP" && udpClient->isConnected()) {
-        udpClient->sendMessage(msg);
-        displayPanel->appendSentMessage(QString("[%1] → UDP to %2:%3:\n%4").arg(timestamp, connectionPanel->getHost()).arg(connectionPanel->getPort()).arg(messageText));
-        logMessage("Sent via UDP", "[SEND] ");
-        recordMessage("sent", "UDP", activeClientEndpoint, connectionPanel->getPort(), msg);
-    } else {
-        fail("Not connected");
+        return;
     }
+    if (!networkSession->sendToRemote(protocol, msg)) {
+        fail("Not connected");
+        return;
+    }
+    const int port = protocol == Protocol::WebSocket ? 0 : connectionPanel->getPort();
+    const QString destination = protocol == Protocol::WebSocket
+                                    ? connectionPanel->getHost()
+                                    : QString("%1:%2").arg(connectionPanel->getHost()).arg(port);
+    displayPanel->appendSentMessage(
+        QString("[%1] → %2 to %3:\n%4").arg(timestamp, label, destination, messageText));
+    logMessage("Sent via " + label, "[SEND] ");
+    recordMessage("sent", label, activeClientEndpoint, port, msg);
 }
 
 void MainWindow::onFormatChanged(const QString &format)
 {
-    DataFormatType formatType = messagePanel->getFormat();
-    
-    // Synchronize format across all network components
-    tcpClient->setFormat(formatType);
-    tcpServer->setFormat(formatType);
-    udpClient->setFormat(formatType);
-    udpServer->setFormat(formatType);
-    wsClient->setFormat(formatType);
-    wsServer->setFormat(formatType);
-    httpClient->setFormat(formatType);
-    httpServer->setFormat(formatType);
-    
+    networkSession->setFormat(messagePanel->getFormat());
+
     logMessage(QString("Data format changed to %1").arg(format), "[INFO] ");
 }
 
@@ -1112,55 +871,10 @@ void MainWindow::onExportLogsRequested()
     }
 }
 
-/**
- * @brief Handles incoming data from all network components
- * 
- * @param msg The received DataMessage (already deserialized)
- * @param source Source address/identifier (e.g., "127.0.0.1:5000")
- * @param timestamp Timestamp when message was received
- * 
- * Flow:
- * 1. Receives messageReceived() signal from network component
- *    (TcpClient, TcpServer, UdpClient, UdpServer, WebSocketClient, 
- *     WebSocketServer, HttpClient, or HttpServer)
- * 
- * 2. Network component has already:
- *    - Read bytes from socket
- *    - Deserialized bytes to DataMessage
- *    - Created timestamp
- *    - Extracted source address
- * 
- * 3. Determines protocol from sender object:
- *    - tcpClient/tcpServer → "TCP"
- *    - udpClient/udpServer → "UDP"
- *    - wsClient/wsServer → "WebSocket"
- *    - httpClient/httpServer → "HTTP"
- * 
- * 4. Converts DataMessage to display string using toDisplayString()
- *    - JSON: Pretty-printed (indented)
- *    - XML/CSV/TEXT: As-is
- *    - BINARY: Hex representation with size
- *    - HEX: Hex string
- * 
- * 5. Appends to DisplayPanel (received messages area)
- * 
- * 6. Logs the received message
- * 
- * 7. Parses source string to extract host and port
- * 
- * 8. Saves to database via MessageHistoryManager::saveMessage()
- * 
- * 9. Updates status panel
- * 
- * @note This slot is connected to all 8 network components
- * @note DataMessage is already deserialized by the network component
- * @note All operations happen in main thread (thread-safe)
- * @see TcpClient::onReadyRead() for deserialization example
- */
-// Network event handlers
-void MainWindow::onDataReceived(const DataMessage &msg, const QString &source, const QString &timestamp)
+void MainWindow::onDataReceived(Transport transport, const DataMessage& msg, const QString& source,
+                                const QString& timestamp)
 {
-    if (replay.isActive() && sender() != httpClient && sender() == replayTransport &&
+    if (replay.isActive() && !(transport == httpClientTransport) && replayTransport == transport &&
         (serverPanel->sendTarget() != ServerPanel::SelectedClient ||
          source == serverPanel->getTargetClient() ||
          source.startsWith(serverPanel->getTargetClient() + " [")))
@@ -1173,39 +887,14 @@ void MainWindow::onDataReceived(const DataMessage &msg, const QString &source, c
         receivedMessages.removeFirst();
     }
 
-    // Determine protocol based on sender
-    QString protocol = "Unknown";
-    QObject *senderObj = sender();
-    
-    if (senderObj == tcpClient || senderObj == tcpServer) {
-        protocol = "TCP";
-    } else if (senderObj == udpClient || senderObj == udpServer) {
-        protocol = "UDP";
-    } else if (senderObj == wsClient || senderObj == wsServer) {
-        protocol = "WebSocket";
-    } else if (senderObj == httpClient || senderObj == httpServer) {
-        protocol = "HTTP";
-    }
-    
-    QString displayText = msg.toDisplayString();
-    QString message = QString("[%1] ← %2 from %3:\n%4\n")
-                     .arg(timestamp, protocol, source, displayText);
-    
-    // Determine if this is from a client or server
-    bool isClientMessage = (senderObj == tcpClient || senderObj == udpClient || 
-                           senderObj == wsClient || senderObj == httpClient);
-    bool isServerMessage = (senderObj == tcpServer || senderObj == udpServer || 
-                           senderObj == wsServer || senderObj == httpServer);
-    
-    // Add to appropriate tabs
-    if (isClientMessage) {
-        displayPanel->appendReceivedMessage(message, false);
-        logMessage(QString("Client received %1 message from %2").arg(protocol, source), "[RECV] ");
-    } else if (isServerMessage) {
-        displayPanel->appendReceivedMessage(message, true);
-        logMessage(QString("Server received %1 message from %2").arg(protocol, source), "[RECV] ");
-    }
-    
+    const QString protocol = NetworkSession::protocolName(transport.protocol);
+    const QString message = QString("[%1] ← %2 from %3:\n%4\n")
+                                .arg(timestamp, protocol, source, msg.toDisplayString());
+    const bool server = transport.side == Side::Server;
+    displayPanel->appendReceivedMessage(message, server);
+    logMessage(QString("%1 received %2 message from %3")
+                   .arg(server ? "Server" : "Client", protocol, source), "[RECV] ");
+
     // Save to history database
     QString host = source;
     int port = 0;
@@ -1259,18 +948,15 @@ void MainWindow::onClientDisconnected(const QString &clientInfo)
     logMessage(QString("Client disconnected: %1").arg(clientInfo), "[CLIENT] ");
 }
 
-void MainWindow::onNetworkError(const QString &error)
+void MainWindow::onNetworkError(Transport transport, const QString& error)
 {
     sendFailed = true;
-    if (sender() == replayTransport && (sender() != httpClient || replayDispatch))
+    const bool isHttpClient = transport == httpClientTransport;
+    if (replayTransport == transport && (!isHttpClient || replayDispatch))
         replay.stop(error);
-    if (sender() != httpClient) {
-        const bool server = sender() == tcpServer || sender() == udpServer ||
-                            sender() == wsServer || sender() == httpServer;
-        const QString protocol = sender() == tcpClient || sender() == tcpServer     ? "TCP"
-                                 : sender() == udpClient || sender() == udpServer   ? "UDP"
-                                 : sender() == httpClient || sender() == httpServer ? "HTTP"
-                                                                                    : "WebSocket";
+    if (!isHttpClient) {
+        const bool server = transport.side == Side::Server;
+        const QString protocol = NetworkSession::protocolName(transport.protocol);
         const QString endpoint =
             server ? endpointLabel(serverPanel->getBindAddressText(), serverPanel->getPort())
                    : endpointLabel(
@@ -1288,12 +974,12 @@ void MainWindow::onNetworkError(const QString &error)
 
 void MainWindow::onHttpPollingToggled(bool enabled)
 {
-    if (enabled && httpClient->isConnected()) {
-        QString url = expandWorkspace(connectionPanel->getHost());
-        httpClient->startPolling(url, 2000);
+    if (enabled && networkSession->isClientConnected(Protocol::Http)) {
+        const QString url = expandWorkspace(connectionPanel->getHost());
+        networkSession->startHttpPolling(url);
         logMessage("HTTP long-polling enabled", "[HTTP] ");
     } else {
-        httpClient->stopPolling();
+        networkSession->stopHttpPolling();
         logMessage("HTTP long-polling disabled", "[HTTP] ");
     }
 }
@@ -1412,8 +1098,7 @@ bool MainWindow::validateInputs()
 
 void MainWindow::updateStatus()
 {
-    workbenchPanel->setConnectionActive(tcpClient->isConnected() || udpClient->isConnected() ||
-                                        wsClient->isConnected() || httpClient->isConnected() ||
+    workbenchPanel->setConnectionActive(networkSession->hasConnectedClient() ||
                                         serverPanel->isServerRunning() || replay.isActive());
     updateClientStatus();
     updateServerStatus();
@@ -1423,11 +1108,9 @@ void MainWindow::updateStatus()
 
 void MainWindow::updateStatusBar()
 {
-    bool anyClientConnected = tcpClient->isConnected() || udpClient->isConnected() || 
-                              wsClient->isConnected() || httpClient->isConnected();
-    bool anyServerListening = tcpServer->isListening() || udpServer->isListening() || 
-                              wsServer->isListening() || httpServer->isListening();
-    
+    const bool anyClientConnected = networkSession->hasConnectedClient();
+    const bool anyServerListening = networkSession->hasListeningServer();
+
     QString sendStatus = anyClientConnected ? 
         QString("TX: %1:%2").arg(connectionPanel->getHost()).arg(connectionPanel->getPort()) : "TX: Idle";
     QString recvStatus = anyServerListening ? 
@@ -1440,9 +1123,8 @@ void MainWindow::updateStatusBar()
 
 void MainWindow::updateClientStatus()
 {
-    bool anyConnected = tcpClient->isConnected() || udpClient->isConnected() || 
-                        wsClient->isConnected() || httpClient->isConnected();
-    
+    const bool anyConnected = networkSession->hasConnectedClient();
+
     QString protocol = connectionPanel->getProtocol();
     statusPanel->setClientStatus(anyConnected ? QString("Connected (%1)").arg(protocol) : "Disconnected", anyConnected);
 
@@ -1451,20 +1133,17 @@ void MainWindow::updateClientStatus()
 
 void MainWindow::updateServerStatus()
 {
-    bool anyListening = tcpServer->isListening() || udpServer->isListening() || 
-                        wsServer->isListening() || httpServer->isListening();
-    
+    const bool anyListening = networkSession->hasListeningServer();
+
     QString protocol = serverPanel->getProtocol();
     statusPanel->setServerStatus(anyListening ? QString("Running (%1)").arg(protocol) : "Stopped", anyListening);
 }
 
 void MainWindow::updateSendButtonState()
 {
-    bool clientConnected = tcpClient->isConnected() || udpClient->isConnected() || 
-                          wsClient->isConnected() || httpClient->isConnected();
-    bool serverHasClients = serverPanel->getClientCount() > 0;
-    bool serverListening = tcpServer->isListening() || udpServer->isListening() || 
-                          wsServer->isListening() || httpServer->isListening();
+    const bool clientConnected = networkSession->hasConnectedClient();
+    const bool serverHasClients = serverPanel->getClientCount() > 0;
+    const bool serverListening = networkSession->hasListeningServer();
 
     auto sendTarget = serverPanel->sendTarget();
 
@@ -1546,19 +1225,9 @@ void MainWindow::loadSettings()
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     replay.stop("Application closing");
-    // Disconnect all clients
-    tcpClient->disconnect();
-    udpClient->disconnect();
-    wsClient->disconnect();
-    httpClient->stopPolling();
-    httpClient->disconnect();
-    
-    // Stop all servers
-    tcpServer->stopServer();
-    udpServer->stopServer();
-    wsServer->stopServer();
-    httpServer->stopServer();
-    
+    networkSession->disconnectClients();
+    networkSession->stopServers();
+
     // Save settings
     saveSettings();
     ThemeManager::instance().saveSettings();
@@ -1585,18 +1254,14 @@ QJsonObject MainWindow::captureWorkspace() const {
             {"options", workbenchPanel->options()}};
 }
 bool MainWindow::restoreWorkspace(const QJsonObject& state) {
-    if (replay.isActive() || tcpClient->isConnected() || udpClient->isConnected() ||
-        wsClient->isConnected() || httpClient->isConnected() || serverPanel->isServerRunning()) {
+    if (replay.isActive() || networkSession->hasConnectedClient() || serverPanel->isServerRunning()) {
         QMessageBox::information(
             this, "Workspace",
             "Disconnect clients and stop the server before opening a workspace.");
         return false;
     }
     // Cancel unfinished connection attempts before replacing endpoint settings.
-    tcpClient->disconnect();
-    udpClient->disconnect();
-    wsClient->disconnect();
-    httpClient->disconnect();
+    networkSession->disconnectClients();
     if (!historyManager.restoreSession(state["sessionId"].toString()))
         historyManager.startNewSession();
     workbenchPanel->setProfileName(state["workspaceName"].toString());
@@ -1633,21 +1298,19 @@ void MainWindow::configureTransports() {
     QByteArray delimiter = QByteArray::fromHex(options["delimiter"].toString("0a").toLatin1());
     if (delimiter.isEmpty())
         delimiter = "\n";
-    tcpClient->setFraming(framing, delimiter);
-    tcpServer->setFraming(framing, delimiter);
-    tcpClient->setKeepAlive(options["keepAlive"].toBool());
-    tcpServer->setKeepAlive(options["keepAlive"].toBool());
-    httpClient->clearHeaders();
-    httpClient->setTimeout(qBound(100, options["timeoutMs"].toInt(30000), 300000));
+    networkSession->configureTcp(framing, delimiter, options["keepAlive"].toBool());
+    QList<QPair<QString, QString>> headers;
     for (const auto& line : options["headers"].toString().split('\n')) {
         const int colon = line.indexOf(':');
         if (colon > 0)
-            httpClient->addHeader(line.left(colon).trimmed(),
-                                  expandWorkspace(line.mid(colon + 1).trimmed()));
+            headers.append(qMakePair(line.left(colon).trimmed(),
+                                     expandWorkspace(line.mid(colon + 1).trimmed())));
     }
-    if (!workbenchPanel->authorizationHeader().isEmpty())
-        httpClient->addHeader("Authorization", workbenchPanel->authorizationHeader());
-    wsClient->setPingInterval(qBound(0, options["pingMs"].toInt(), 300000));
+    const QString authorization = workbenchPanel->authorizationHeader();
+    if (!authorization.isEmpty())
+        headers.append(qMakePair(QString("Authorization"), authorization));
+    networkSession->configureHttp(qBound(100, options["timeoutMs"].toInt(30000), 300000), headers);
+    networkSession->setWebSocketPingInterval(qBound(0, options["pingMs"].toInt(), 300000));
 }
 bool MainWindow::recordMessage(const QString& direction, const QString& protocol,
                                const QString& host, int port, const DataMessage& message,

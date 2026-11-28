@@ -1,6 +1,9 @@
 #include "commlink/ui/mainwindow.h"
+#include "commlink/network/httpclient.h"
+#include "commlink/network/tcpclient.h"
 
 #include <QJsonArray>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QtTest>
 

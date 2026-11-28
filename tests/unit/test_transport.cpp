@@ -1,4 +1,5 @@
 #include "commlink/core/streamframer.h"
+#include "commlink/network/networksession.h"
 #include "commlink/network/tcpclient.h"
 #include "commlink/network/tcpserver.h"
 
@@ -127,6 +128,46 @@ private slots:
         second.disconnectFromHost();
         server.stopServer();
     }
+    void sessionRoutesSelectedAndBroadcastMessages() {
+        using Protocol = NetworkSession::Protocol;
+        NetworkSession session;
+        session.configureTcp(StreamFramer::Newline, "\n", false);
+        QVERIFY(session.startServer(Protocol::Tcp, 0, QHostAddress::LocalHost, DataFormatType::TEXT));
+        const auto port = session.findChild<TcpServer*>()->localPort();
+        QSignalSpy peers(&session, &NetworkSession::peerConnected);
+        QSignalSpy received(&session, &NetworkSession::messageReceived);
+        QTcpSocket first, second;
+        first.connectToHost(QHostAddress::LocalHost, port);
+        second.connectToHost(QHostAddress::LocalHost, port);
+        QTRY_COMPARE(peers.count(), 2);
+
+        first.write("incoming\n");
+        first.flush();
+        QTRY_COMPARE(received.count(), 1);
+        const auto transport = qvariant_cast<NetworkSession::Transport>(received.first().at(0));
+        QCOMPARE(transport.protocol, Protocol::Tcp);
+        QCOMPARE(transport.side, NetworkSession::Side::Server);
+        QCOMPARE(qvariant_cast<DataMessage>(received.first().at(1)).serialize(),
+                 QByteArray("incoming"));
+
+        const auto selected = QString("127.0.0.1:%1").arg(first.localPort());
+        QVERIFY(session.sendToPeer(Protocol::Tcp, selected,
+                                   DataMessage(DataFormatType::TEXT, "selected")));
+        QTRY_COMPARE(first.bytesAvailable(), qint64(9));
+        QCOMPARE(first.readAll(), QByteArray("selected\n"));
+        QCOMPARE(second.bytesAvailable(), qint64(0));
+
+        QVERIFY(session.broadcast(Protocol::Tcp, DataMessage(DataFormatType::TEXT, "all")));
+        QTRY_COMPARE(first.bytesAvailable(), qint64(4));
+        QTRY_COMPARE(second.bytesAvailable(), qint64(4));
+        QCOMPARE(first.readAll(), QByteArray("all\n"));
+        QCOMPARE(second.readAll(), QByteArray("all\n"));
+
+        session.stopServer(Protocol::Tcp);
+        QVERIFY(!session.hasListeningServer());
+        QVERIFY(!session.broadcast(Protocol::Tcp, DataMessage(DataFormatType::TEXT, "all")));
+    }
+
     void clientFramingAndDisconnect() {
         QTcpServer peer;
         QVERIFY(peer.listen(QHostAddress::LocalHost));
