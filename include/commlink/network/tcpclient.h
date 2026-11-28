@@ -8,6 +8,9 @@
 #include <QObject>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QUrl>
+
+class QSslSocket;
 
 /**
  * @brief TCP client for connection-oriented network communication
@@ -62,6 +65,10 @@ public:
      * @note Connection happens asynchronously in Qt's event loop
      */
     void connectToHost(const QString& host, quint16 port);
+
+    // An empty code creates an invite. Validation errors are returned synchronously.
+    QString connectWithInvite(const QUrl& relay, const QString& code);
+    QString inviteEndpoint() const;
     
     /**
      * @brief Disconnects from server
@@ -104,6 +111,9 @@ public:
 signals:
     void connected();
     void disconnected();
+    void inviteCreated(const QString& code);
+    void invitePaired();
+    void inviteFailed(const QString& reason);
     void messageReceived(const DataMessage& message, const QString& source, const QString& timestamp);
     void errorOccurred(const QString& error);
 
@@ -115,14 +125,24 @@ private slots:
     void onConnectionTimeout();
 
 private:
+    enum class InvitePhase { None, Connecting, SigningIn, WaitingForPeer, Paired };
+    bool invitePending() const;
+    void sendInviteRequest();
+    bool readInviteReply();
+    void failInvite(const QString& reason);
+    void activateConnection();
     bool readBatch();
     bool readScheduled = false;
     QString peerEndpoint;
     StreamFramer m_framer;
-    QTcpSocket *m_socket;
+    QSslSocket *m_socket;
     QTimer *m_connectionTimer;
     DataFormatType m_format;
     bool m_connected;
+    InvitePhase invitePhase = InvitePhase::None;
+    bool inviteUsesTls = false;
+    bool creatingInvite = false;
+    QByteArray inviteRequest;
     static const int CONNECTION_TIMEOUT_MS = 3000;
 };
 

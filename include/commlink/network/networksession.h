@@ -40,6 +40,8 @@ public:
     static QString protocolName(Protocol protocol);
 
     bool connectClient(Protocol protocol, const QString& host, quint16 port, DataFormatType format);
+    QString connectTcpInvite(const QUrl& relay, const QString& code, DataFormatType format);
+    QString tcpInviteEndpoint() const;
     void disconnectClient(Protocol protocol);
     void disconnectClients(bool connectedOnly = false);
     bool isClientConnected(Protocol protocol) const;
@@ -68,6 +70,9 @@ public:
 signals:
     void clientStateChanged();
     void clientDisconnected(NetworkSession::Protocol protocol);
+    void tcpInviteCreated(const QString& code);
+    void tcpInvitePaired();
+    void tcpInviteFailed(const QString& reason);
     void peerConnected(const QString& peer);
     void peerDisconnected(const QString& peer);
     void messageReceived(NetworkSession::Transport transport, const DataMessage& message, const QString& source,

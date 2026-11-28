@@ -24,6 +24,17 @@ add_executable(test_workflow ui/test_workflow.cpp)
 target_link_libraries(test_workflow PRIVATE commlink_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME WorkflowTest COMMAND test_workflow)
 set_tests_properties(WorkflowTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    target_compile_definitions(test_workflow PRIVATE
+        COMMLINK_RELAY_PYTHON="${Python3_EXECUTABLE}"
+        COMMLINK_RELAY_SCRIPT="${CMAKE_SOURCE_DIR}/scripts/tcp-relay.py")
+    find_program(COMMLINK_TEST_OPENSSL openssl)
+    if(COMMLINK_TEST_OPENSSL)
+        target_compile_definitions(test_workflow PRIVATE
+            COMMLINK_TEST_OPENSSL="${COMMLINK_TEST_OPENSSL}")
+    endif()
+endif()
 add_executable(test_workspace unit/test_workspace.cpp)
 target_link_libraries(test_workspace PRIVATE commlink_core Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME WorkspaceTest COMMAND test_workspace)

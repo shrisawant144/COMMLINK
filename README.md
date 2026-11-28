@@ -132,6 +132,37 @@ Traffic retains at most 2,000 records and 64 MiB of captured payload/wire bytes.
 
 TCP captures include configured framing; UDP captures contain the datagram payload. HTTP and WebSocket captures contain application payloads provided by Qt, with HTTP response metadata shown separately; they are not packet captures of TLS or protocol framing. The built-in HTTP server is a bounded local mock server: it supports Content-Length requests and explicitly rejects transfer encoding, including chunked requests. HTTPS/WSS clients use Qt's normal certificate verification; local servers currently use plain TCP/HTTP/WS.
 
+## TCP invites
+
+Two CommLink apps can exchange TCP messages across networks through a relay.
+Both apps connect out to the relay, so neither peer needs an inbound port.
+
+For a local test, start the relay with Python 3.9+:
+
+```sh
+python3 scripts/tcp-relay.py
+```
+
+1. Open two CommLink windows and select **TCP** in Client Configuration.
+2. On the first window, open **TCP Invite…**, enter `tcp://127.0.0.1:8765`, and choose **Create invite**.
+3. In the second window, open **TCP Invite…**, enter the same relay address and the code, then choose **Join**. An unused code expires after five minutes.
+4. Send from the Message panel in either window. Use the same TCP framing settings on both peers. The Traffic view records the exchange as TCP traffic.
+
+For a phone on mobile data and a laptop on Wi-Fi, run the relay on a publicly
+reachable host. Give it a certificate chain and key for a hostname both devices
+can reach:
+
+```sh
+python3 scripts/tcp-relay.py --host 0.0.0.0 --port 8765 \
+  --cert /path/to/fullchain.pem --key /path/to/privkey.pem
+```
+
+Use `tls://your-relay-hostname:8765` on both devices. The relay host must allow
+inbound TCP on that port. CommLink verifies the relay certificate against the
+device's trust store. TLS protects each connection to the relay, whose operator
+can read the forwarded payloads, so use a relay you trust. Invite codes are
+single-use, and disconnecting either peer ends the session.
+
 ## Acceptance checks
 
 | Area | Verification |

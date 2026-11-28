@@ -92,6 +92,7 @@ private slots:
      * @note All network connections are asynchronous and non-blocking
      */
     void onConnectRequested();
+    void onTcpInviteRequested();
     
     /**
      * @brief Handles client disconnection request

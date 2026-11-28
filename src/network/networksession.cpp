@@ -55,6 +55,9 @@ NetworkSession::NetworkSession(QObject* parent)
     };
 
     wireClient(tcpClient, Protocol::Tcp, &TcpClient::messageReceived);
+    connect(tcpClient, &TcpClient::inviteCreated, this, &NetworkSession::tcpInviteCreated);
+    connect(tcpClient, &TcpClient::invitePaired, this, &NetworkSession::tcpInvitePaired);
+    connect(tcpClient, &TcpClient::inviteFailed, this, &NetworkSession::tcpInviteFailed);
     wireClient(udpClient, Protocol::Udp, &UdpClient::messageReceived);
     wireClient(wsClient, Protocol::WebSocket, &WebSocketClient::messageReceived);
     wireClient(httpClient, Protocol::Http, &HttpClient::responseReceived);
@@ -104,6 +107,17 @@ bool NetworkSession::connectClient(Protocol protocol, const QString& host, quint
         return true;
     }
     return false;
+}
+
+QString NetworkSession::connectTcpInvite(const QUrl& relay, const QString& code, DataFormatType format)
+{
+    tcpClient->setFormat(format);
+    return tcpClient->connectWithInvite(relay, code);
+}
+
+QString NetworkSession::tcpInviteEndpoint() const
+{
+    return tcpClient->inviteEndpoint();
 }
 
 void NetworkSession::disconnectClient(Protocol protocol)

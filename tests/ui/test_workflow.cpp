@@ -3,6 +3,11 @@
 #include "commlink/network/tcpclient.h"
 
 #include <QJsonArray>
+#include <QDialog>
+#include <QProcess>
+#include <QScopeGuard>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -13,6 +18,143 @@ private slots:
     void init() {
         QSettings("CommLink", "ModularGUI").clear();
     }
+#ifdef COMMLINK_RELAY_PYTHON
+    void tcpInvitePairsTwoWindows_data() {
+        QTest::addColumn<bool>("tls");
+        QTest::newRow("loopback") << false;
+#ifdef COMMLINK_TEST_OPENSSL
+        QTest::newRow("TLS") << true;
+#endif
+    }
+    void tcpInvitePairsTwoWindows() {
+        QFETCH(bool, tls);
+        QTemporaryDir certificates;
+        const QString certPath = certificates.filePath("cert.pem");
+        const QString keyPath = certificates.filePath("key.pem");
+        QStringList args{COMMLINK_RELAY_SCRIPT, "--port", "0"};
+#ifdef COMMLINK_TEST_OPENSSL
+        if (tls) {
+            if (!QSslSocket::supportsSsl())
+                QSKIP("Qt TLS support is unavailable");
+            QVERIFY(certificates.isValid());
+            QProcess openssl;
+            openssl.start(COMMLINK_TEST_OPENSSL,
+                          {"req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                           "-subj", "/CN=CommLink Test", "-addext", "subjectAltName=IP:127.0.0.1",
+                           "-keyout", keyPath, "-out", certPath});
+            QVERIFY(openssl.waitForFinished());
+            QCOMPARE(openssl.exitCode(), 0);
+            args << "--cert" << certPath << "--key" << keyPath;
+        }
+#endif
+        QProcess relay;
+        relay.start(COMMLINK_RELAY_PYTHON, args);
+        QVERIFY(relay.waitForStarted());
+        const auto stopRelay = qScopeGuard([&] {
+            if (relay.state() != QProcess::NotRunning) {
+                relay.kill();
+                relay.waitForFinished();
+            }
+        });
+        QTRY_VERIFY(relay.canReadLine());
+        const QString endpoint = QString::fromLatin1(relay.readLine()).trimmed().mid(13);
+        QVERIFY(endpoint.startsWith(tls ? "tls://127.0.0.1:" : "tcp://127.0.0.1:"));
+
+        const auto defaultTls = QSslConfiguration::defaultConfiguration();
+        const auto restoreTls = qScopeGuard([&] { QSslConfiguration::setDefaultConfiguration(defaultTls); });
+        if (tls) {
+            NetworkSession untrusted;
+            QSignalSpy failed(&untrusted, &NetworkSession::tcpInviteFailed);
+            QVERIFY(untrusted.connectTcpInvite(QUrl(endpoint), {}, DataFormatType::HEX).isEmpty());
+            QTRY_COMPARE(failed.count(), 1);
+            QVERIFY(!untrusted.isClientConnected(NetworkSession::Protocol::Tcp));
+
+            const auto authorities = QSslCertificate::fromPath(certPath);
+            QCOMPARE(authorities.size(), 1);
+            auto trusted = defaultTls;
+            trusted.setCaCertificates(authorities);
+            QSslConfiguration::setDefaultConfiguration(trusted);
+        }
+
+        MainWindow host, guest;
+        for (auto* window : {&host, &guest}) {
+            window->findChild<ConnectionPanel*>()->setProtocol("TCP");
+            window->findChild<MessagePanel*>()->setDataFormat("Hex");
+            window->findChild<WorkbenchPanel*>()->setOptions({{"framing", 3}});
+        }
+        const auto completeDialog = [&endpoint](const QString& code) {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* address = dialog->findChild<QLineEdit*>("inviteRelayAddress");
+            auto* codeEdit = dialog->findChild<QLineEdit*>("tcpInviteCode");
+            auto* action = dialog->findChild<QPushButton*>(code.isEmpty()
+                                                              ? "createTcpInvite"
+                                                              : "joinTcpInvite");
+            if (!address || !codeEdit || !action) {
+                dialog->reject();
+                return;
+            }
+            address->setText(endpoint);
+            codeEdit->setText(code);
+            action->click();
+        };
+        auto* hostSession = host.findChild<NetworkSession*>();
+        auto* guestSession = guest.findChild<NetworkSession*>();
+        QSignalSpy invite(hostSession, &NetworkSession::tcpInviteCreated);
+        connect(hostSession, &NetworkSession::tcpInviteCreated, &guest, [&](const QString& code) {
+            QTimer::singleShot(0, &guest, [&, code] { completeDialog(code); });
+            guest.findChild<QPushButton*>("tcpInviteButton")->click();
+        }, Qt::QueuedConnection);
+        // Close any open invite dialogs if one of the async handshakes fails.
+        QTimer watchdog;
+        connect(&watchdog, &QTimer::timeout, &host, [] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        watchdog.start(3000);
+        QTimer::singleShot(0, &host, [&] { completeDialog({}); });
+        host.findChild<QPushButton*>("tcpInviteButton")->click();
+        watchdog.stop();
+        QCOMPARE(invite.count(), 1);
+        QCOMPARE(hostSession->tcpInviteEndpoint(), endpoint);
+        QCOMPARE(guestSession->tcpInviteEndpoint(), endpoint);
+
+        const auto send = [](MainWindow& from, const QString& hex) {
+            from.findChild<MessagePanel*>()->setMessage(hex);
+            return QMetaObject::invokeMethod(&from, "onSendRequested");
+        };
+        const auto verifyTraffic = [&endpoint](MainWindow& window, const QByteArray& incoming) {
+            auto* inspector = window.findChild<TrafficInspector*>();
+            QTRY_COMPARE(inspector->records().size(), 2);
+            for (const auto& record : inspector->records()) {
+                const auto entry = record.toObject();
+                QCOMPARE(entry["endpoint"].toString(), endpoint);
+                if (entry["direction"].toString() == "RX") {
+                    QCOMPARE(QByteArray::fromBase64(entry["payloadBase64"].toString().toLatin1()),
+                             incoming);
+                    return;
+                }
+            }
+            QFAIL("No received TCP payload in the traffic inspector");
+        };
+        QVERIFY(send(host, "00 80 ff"));
+        QVERIFY(send(guest, "ff 0a 00"));
+        verifyTraffic(host, QByteArray::fromHex("ff0a00"));
+        verifyTraffic(guest, QByteArray::fromHex("0080ff"));
+
+        NetworkSession third;
+        QSignalSpy rejected(&third, &NetworkSession::tcpInviteFailed);
+        QVERIFY(third.connectTcpInvite(QUrl(endpoint), invite.first().first().toString(),
+                                       DataFormatType::HEX).isEmpty());
+        QTRY_COMPARE(rejected.count(), 1);
+        QVERIFY(!third.isClientConnected(NetworkSession::Protocol::Tcp));
+        QVERIFY(!third.connectTcpInvite(QUrl("tcp://192.0.2.10:8765"), {},
+                                        DataFormatType::HEX).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(&host, "onDisconnectRequested"));
+        QTRY_VERIFY(!guestSession->isClientConnected(NetworkSession::Protocol::Tcp));
+    }
+#endif
     void workspaceIdentitySurvivesRestart() {
         {
             MainWindow window;

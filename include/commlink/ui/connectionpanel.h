@@ -44,6 +44,7 @@ public:
 signals:
     void connectRequested();
     void disconnectRequested();
+    void tcpInviteRequested();
     void protocolChanged(const QString &protocol);
     void httpPollingToggled(bool enabled);
 
@@ -63,6 +64,7 @@ private:
     QLineEdit *hostEdit;
     QLineEdit *portEdit;
     QPushButton *connectBtn;
+    QPushButton *tcpInviteBtn;
     QCheckBox *httpPollingCheckbox;
     QLabel *infoLabel;
     QLabel *httpMethodLabel;

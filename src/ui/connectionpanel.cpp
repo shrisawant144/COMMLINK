@@ -1,6 +1,7 @@
 #include "commlink/ui/connectionpanel.h"
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QGridLayout>
+#include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QGroupBox>
 #include <QtWidgets/QLabel>
 #include <QtGui/QIntValidator>
@@ -12,6 +13,7 @@ ConnectionPanel::ConnectionPanel(QWidget *parent)
     , hostEdit(nullptr)
     , portEdit(nullptr)
     , connectBtn(nullptr)
+    , tcpInviteBtn(nullptr)
     , httpPollingCheckbox(nullptr)
     , infoLabel(nullptr)
     , httpMethodLabel(nullptr)
@@ -100,6 +102,15 @@ void ConnectionPanel::setupUI()
     connectBtn->setMinimumHeight(BTN_HEIGHT);
     connect(connectBtn, &QPushButton::clicked, this, &ConnectionPanel::onConnectClicked);
 
+    tcpInviteBtn = new QPushButton("TCP Invite…");
+    tcpInviteBtn->setObjectName("tcpInviteButton");
+    tcpInviteBtn->setMinimumHeight(BTN_HEIGHT);
+    tcpInviteBtn->setToolTip("Connect to another CommLink app through an invite relay");
+    connect(tcpInviteBtn, &QPushButton::clicked, this, &ConnectionPanel::tcpInviteRequested);
+    auto* connectionActions = new QHBoxLayout;
+    connectionActions->addWidget(connectBtn, 1);
+    connectionActions->addWidget(tcpInviteBtn);
+
     // Layout
     gridLayout->addWidget(new QLabel("Protocol:"), 0, 0);
     gridLayout->addWidget(protocolCombo, 0, 1);
@@ -113,7 +124,7 @@ void ConnectionPanel::setupUI()
     portLabel = new QLabel("Port:");
     gridLayout->addWidget(portLabel, 5, 0);
     gridLayout->addWidget(portEdit, 5, 1);
-    gridLayout->addWidget(connectBtn, 6, 0, 1, 2);
+    gridLayout->addLayout(connectionActions, 6, 0, 1, 2);
 
     mainLayout->addWidget(group);
     updateFieldVisibility();
@@ -148,6 +159,7 @@ void ConnectionPanel::updateFieldVisibility()
     QString protocol = getProtocol();
     bool isHttp = (protocol == "HTTP");
     bool isWebSocket = (protocol == "WebSocket");
+    tcpInviteBtn->setVisible(protocol == "TCP");
 
     httpMethodLabel->setVisible(isHttp);
     httpMethodCombo->setVisible(isHttp);
@@ -226,6 +238,7 @@ void ConnectionPanel::setConnectionState(bool isConnected)
     httpMethodCombo->setEnabled(!connected);
     hostEdit->setEnabled(!connected);
     portEdit->setEnabled(!connected);
+    tcpInviteBtn->setEnabled(!connected);
 }
 
 void ConnectionPanel::setProtocol(const QString &protocol)

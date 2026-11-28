@@ -51,6 +51,7 @@ add_library(commlink_ui STATIC
     
     # New modular components
     ui/connectionpanel.cpp
+    ui/tcpinvitedialog.cpp
     ui/serverpanel.cpp
     ui/messagepanel.cpp
     ui/displaypanel.cpp

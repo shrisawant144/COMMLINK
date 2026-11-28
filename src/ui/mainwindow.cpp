@@ -1,4 +1,5 @@
 #include "commlink/ui/mainwindow.h"
+#include "tcpinvitedialog.h"
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSplitter>
@@ -500,6 +501,8 @@ void MainWindow::setupConnections()
     // Connection panel
     connect(connectionPanel, &ConnectionPanel::connectRequested,
             this, &MainWindow::onConnectRequested);
+    connect(connectionPanel, &ConnectionPanel::tcpInviteRequested,
+            this, &MainWindow::onTcpInviteRequested);
     connect(connectionPanel, &ConnectionPanel::disconnectRequested,
             this, &MainWindow::onDisconnectRequested);
     connect(connectionPanel, &ConnectionPanel::protocolChanged,
@@ -583,15 +586,29 @@ void MainWindow::onConnectRequested()
     }
 }
 
+void MainWindow::onTcpInviteRequested()
+{
+    if (connectionPanel->getProtocol() != "TCP" || networkSession->hasConnectedClient())
+        return;
+    configureTransports();
+    if (showTcpInviteDialog(this, *networkSession, messagePanel->getFormat())) {
+        serverPanel->setSendTarget(ServerPanel::RemoteServer);
+        logMessage("TCP invite connected via " + networkSession->tcpInviteEndpoint(), "[CONNECT] ");
+        updateStatus();
+    }
+}
+
 void MainWindow::onDisconnectRequested()
 {
     replay.stop("Connection closed");
     const QString protocol = connectionPanel->getProtocol();
+    const bool wasInvite = !networkSession->tcpInviteEndpoint().isEmpty();
     networkSession->disconnectClient(protocolForLabel(protocol));
 
     connectionPanel->setConnectionState(false);
     updateStatus();
-    logMessage(QString("Disconnected from %1 server").arg(protocol), "[DISCONNECT] ");
+    logMessage(wasInvite ? "TCP invite disconnected" : QString("Disconnected from %1 server").arg(protocol),
+               "[DISCONNECT] ");
 }
 
 void MainWindow::onClientProtocolChanged(const QString &protocol)
@@ -768,14 +785,17 @@ void MainWindow::onSendRequested()
         fail("Not connected");
         return;
     }
-    const int port = protocol == Protocol::WebSocket ? 0 : connectionPanel->getPort();
-    const QString destination = protocol == Protocol::WebSocket
-                                    ? connectionPanel->getHost()
-                                    : QString("%1:%2").arg(connectionPanel->getHost()).arg(port);
+    const QString inviteEndpoint = networkSession->tcpInviteEndpoint();
+    const int port = protocol == Protocol::WebSocket || !inviteEndpoint.isEmpty()
+                         ? 0 : connectionPanel->getPort();
+    const QString destination = inviteEndpoint.isEmpty()
+                                    ? endpointLabel(connectionPanel->getHost(), port)
+                                    : inviteEndpoint;
     displayPanel->appendSentMessage(
         QString("[%1] → %2 to %3:\n%4").arg(timestamp, label, destination, messageText));
     logMessage("Sent via " + label, "[SEND] ");
-    recordMessage("sent", label, activeClientEndpoint, port, msg);
+    recordMessage("sent", label, inviteEndpoint.isEmpty() ? activeClientEndpoint : inviteEndpoint,
+                  port, msg);
 }
 
 void MainWindow::onFormatChanged(const QString &format)
@@ -913,7 +933,7 @@ void MainWindow::onDataReceived(Transport transport, const DataMessage& msg, con
                 host = parts.join(":");
             }
         }
-    } else {
+    } else if (!source.startsWith("tls://") && !source.startsWith("tcp://")) {
         QStringList parts = source.split(":");
         if (parts.size() >= 2) {
             port = parts.last().toInt();
@@ -957,8 +977,11 @@ void MainWindow::onNetworkError(Transport transport, const QString& error)
     if (!isHttpClient) {
         const bool server = transport.side == Side::Server;
         const QString protocol = NetworkSession::protocolName(transport.protocol);
+        const QString relay = !server && transport.protocol == Protocol::Tcp
+                                  ? networkSession->tcpInviteEndpoint() : QString();
         const QString endpoint =
             server ? endpointLabel(serverPanel->getBindAddressText(), serverPanel->getPort())
+            : !relay.isEmpty() ? relay
                    : endpointLabel(
                          activeClientEndpoint.isEmpty() ? connectionPanel->getHost()
                                                         : activeClientEndpoint,
@@ -1111,8 +1134,10 @@ void MainWindow::updateStatusBar()
     const bool anyClientConnected = networkSession->hasConnectedClient();
     const bool anyServerListening = networkSession->hasListeningServer();
 
-    QString sendStatus = anyClientConnected ? 
-        QString("TX: %1:%2").arg(connectionPanel->getHost()).arg(connectionPanel->getPort()) : "TX: Idle";
+    const QString relay = networkSession->tcpInviteEndpoint();
+    QString sendStatus = !relay.isEmpty() ? "TX: " + relay : anyClientConnected
+        ? QString("TX: %1:%2").arg(connectionPanel->getHost()).arg(connectionPanel->getPort())
+        : "TX: Idle";
     QString recvStatus = anyServerListening ? 
         QString("RX: %1:%2").arg(serverPanel->getBindAddressText()).arg(serverPanel->getPort()) : "RX: Idle";
     QString themeStatus = QString("UI: %1").arg(ThemeManager::instance().getThemeName());
