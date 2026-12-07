@@ -11,7 +11,6 @@
 #include "../core/filemanager.h"
 #include "../core/exportmanager.h"
 #include "../core/messagehistorymanager.h"
-#include "../core/logger.h"
 #include "thememanager.h"
 
 // UI Panels

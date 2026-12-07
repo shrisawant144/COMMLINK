@@ -5,7 +5,6 @@
 #include <QtCore/QSettings>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QIODevice>
-#include <QtWidgets/QMessageBox>
 
 QString FileManager::loadMessageFromFile(const QString& filePath, DataFormatType format) {
     QFile file(filePath);

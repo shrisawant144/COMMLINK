@@ -7,13 +7,11 @@ add_library(commlink_core STATIC
     ${CMAKE_SOURCE_DIR}/include/commlink/core/replayengine.h
     core/filemanager.cpp
     core/exportmanager.cpp
-    core/logger.cpp
     core/messagehistorymanager.cpp
-    ${CMAKE_SOURCE_DIR}/include/commlink/core/logger.h
     ${CMAKE_SOURCE_DIR}/include/commlink/core/messagehistorymanager.h
 )
 target_include_directories(commlink_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
-target_link_libraries(commlink_core Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
+target_link_libraries(commlink_core Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Sql)
 
 # Network library
 add_library(commlink_network STATIC
