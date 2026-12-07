@@ -57,7 +57,7 @@ CommLink documentation should aim to be:
 
 ## Current Reality
 
-The project includes both a modular default UI and a legacy UI path. Documentation should prefer the modular architecture when describing the main system design, while still acknowledging the legacy code where it affects maintenance or runtime behavior.
+The desktop interface is the modular UI built around `MainWindow`. Documentation should describe that architecture.
 
 The repository also contains test source files, but automated test targets are not currently enabled in the shipped CMake configuration. Developer-facing docs should reflect that accurately.
 

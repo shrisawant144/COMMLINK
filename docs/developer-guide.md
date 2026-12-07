@@ -10,7 +10,7 @@ CommLink is a Qt5/C++17 desktop application for network communication testing. T
 
 At a high level:
 
-- `src/main.cpp` boots the Qt application and selects the default modular UI or the legacy UI.
+- `src/main.cpp` boots the Qt application and creates the `MainWindow`.
 - `src/ui/mainwindow.cpp` is the orchestration layer for the modular interface.
 - `src/network/` contains protocol-specific transport code.
 - `src/core/` contains shared abstractions such as payload formatting, history persistence, and export/file helpers.
@@ -46,12 +46,6 @@ Run the application:
 ./bin/commlink
 ```
 
-Launch the legacy UI explicitly:
-
-```bash
-./bin/commlink --legacy
-```
-
 ### Convenience scripts
 
 The repository includes helper scripts under `scripts/`:
@@ -75,7 +69,7 @@ COMMLINK/
 ├── src/
 │   ├── core/              # Shared implementation
 │   ├── network/           # Protocol implementations
-│   ├── ui/                # Modular UI + legacy GUI
+│   ├── ui/                # Modular UI
 │   ├── main.cpp           # Application entry point
 │   └── CMakeLists.txt     # Main target definitions
 ├── resources/             # Qt resource collections and assets
@@ -110,10 +104,6 @@ Its responsibilities are:
 - Connect signals and slots between panels and protocol handlers
 - Persist settings and message history
 - Translate network events into UI updates
-
-### Legacy UI
-
-The legacy `CommLinkGUI` still exists and can be launched with `--legacy`. It is useful for compatibility and comparison, but new work should generally prefer the modular architecture unless a change must affect both paths.
 
 ## Important Modules
 

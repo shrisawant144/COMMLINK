@@ -56,21 +56,11 @@ Run the app:
 ./bin/commlink
 ```
 
-Run the legacy UI:
-
-```bash
-./bin/commlink --legacy
-```
-
 ## How To Approach Changes
 
-### Prefer the modular architecture
+### Build on the modular architecture
 
-The default modular UI built around `MainWindow` is the primary architecture for the project. Prefer extending or improving that path unless:
-
-- the bug exists only in the legacy UI
-- the requested change explicitly applies to the legacy UI
-- parity between both paths is necessary for the feature
+The UI is built around `MainWindow` and its panels. Extend those components rather than adding new top-level windows.
 
 ### Keep responsibilities clear
 

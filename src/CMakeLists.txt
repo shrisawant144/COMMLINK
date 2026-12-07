@@ -41,15 +41,10 @@ target_link_libraries(commlink_network Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSIO
 
 # UI library - Modular components
 add_library(commlink_ui STATIC
-    # Original GUI (kept for reference)
-    ui/gui.cpp
     ui/historytab.cpp
     ui/thememanager.cpp
-    ${CMAKE_SOURCE_DIR}/include/commlink/ui/gui.h
     ${CMAKE_SOURCE_DIR}/include/commlink/ui/historytab.h
     ${CMAKE_SOURCE_DIR}/include/commlink/ui/thememanager.h
-    
-    # New modular components
     ui/connectionpanel.cpp
     ui/tcpinvitedialog.cpp
     ui/serverpanel.cpp

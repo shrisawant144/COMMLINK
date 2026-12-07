@@ -6,9 +6,7 @@ It complements the architecture guide by focusing on execution paths rather than
 
 ## Scope
 
-This guide focuses on the modular default UI path centered on `MainWindow`.
-
-The legacy `CommLinkGUI` path still exists, but it is not the preferred reference path for understanding current design and contributor workflows.
+This guide follows the UI path centered on `MainWindow`.
 
 ## Main Runtime Flows
 
@@ -32,7 +30,7 @@ High-level sequence:
 2. Create `QApplication`.
 3. Register application metadata.
 4. Parse command-line options.
-5. Launch `MainWindow` by default or `CommLinkGUI` when `--legacy` is provided.
+5. Create and show `MainWindow`.
 6. Enter the Qt event loop.
 
 ### Modular startup sequence

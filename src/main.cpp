@@ -1,4 +1,3 @@
-#include "commlink/ui/gui.h"
 #include "commlink/ui/mainwindow.h"
 #include "startupenvironment.h"
 #include <QApplication>
@@ -24,28 +23,13 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName("CommLink");
     QApplication::setOrganizationDomain("commlink.app");
     
-    // Command line option to choose GUI version
     QCommandLineParser parser;
     parser.setApplicationDescription("CommLink - Network Communication Tool");
     parser.addHelpOption();
     parser.addVersionOption();
-    
-    QCommandLineOption legacyOption(QStringList() << "l" << "legacy",
-        "Use legacy monolithic GUI (default is new modular GUI)");
-    parser.addOption(legacyOption);
-    
     parser.process(app);
-    
-    // Launch appropriate GUI based on command line argument
-    if (parser.isSet(legacyOption)) {
-        // Use old monolithic GUI
-        CommLinkGUI mainWindow;
-        mainWindow.show();
-        return QApplication::exec();
-    } else {
-        // Use new modular GUI (default)
-        MainWindow mainWindow;
-        mainWindow.show();
-        return QApplication::exec();
-    }
+
+    MainWindow mainWindow;
+    mainWindow.show();
+    return QApplication::exec();
 }

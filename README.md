@@ -18,12 +18,7 @@ It is designed for developers, QA engineers, students, and integrators who need 
 
 ## Project Status
 
-CommLink builds successfully in its current form and includes both:
-
-- A modular default UI launched by `MainWindow`
-- A legacy monolithic UI still available through `--legacy`
-
-The modular UI is the primary architecture going forward. The legacy UI remains in the repository for compatibility and reference.
+CommLink builds successfully in its current form. Its desktop interface is the modular UI built around `MainWindow`.
 
 ## Who This Is For
 
@@ -61,7 +56,7 @@ The application is organized into three main layers:
 
 - `core`: shared business logic such as formatting, file I/O, exports, logging, and history management
 - `network`: protocol-specific client/server implementations
-- `ui`: the modular desktop interface and the legacy GUI
+- `ui`: the modular desktop interface
 
 The default application flow is:
 
@@ -80,7 +75,7 @@ COMMLINK/
 ├── src/                   # Application source
 │   ├── core/              # Shared logic and persistence
 │   ├── network/           # Protocol implementations
-│   └── ui/                # Modular and legacy UI code
+│   └── ui/                # Modular UI code
 ├── resources/             # Qt resources, logos, UI assets
 ├── docs/                  # User, developer, and architecture docs
 ├── scripts/               # Build and environment helper scripts

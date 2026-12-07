@@ -30,7 +30,7 @@ main.cpp
   |
   +-- QApplication
   |
-  +-- MainWindow (default) or CommLinkGUI (--legacy)
+  +-- MainWindow
         |
         +-- UI panels
         |     +-- ConnectionPanel
@@ -62,7 +62,7 @@ main.cpp
 - creating the Qt application
 - applying application metadata
 - parsing command-line options
-- choosing between the modular UI and the legacy UI
+- creating and showing `MainWindow`
 
 This file should stay thin and bootstrap-focused.
 
@@ -106,12 +106,6 @@ Each panel should remain focused:
 - `StatusPanel`: compact status and summary information
 
 Panels should expose user intent via signals rather than calling each other directly.
-
-### Legacy UI
-
-`CommLinkGUI` is the older monolithic implementation. It still exists for compatibility and can be launched with `--legacy`.
-
-It is a larger, more tightly coupled code path than the modular UI. New work should default to the modular architecture unless the legacy path must also be updated for correctness or parity.
 
 ## 3. Network Layer
 
@@ -241,17 +235,13 @@ History records include:
 
 This section documents realities that matter when making changes.
 
-### Dual UI paths exist
-
-The repository contains both a modular default UI and a legacy UI path. Not every improvement will automatically apply to both.
-
 ### Tests are not yet fully integrated
 
 The codebase contains test source files, but automated tests are not currently enabled through the shipped CMake test configuration. Treat test strategy as an active area for improvement rather than an already-complete subsystem.
 
 ### `MainWindow` is still a large coordinator
 
-The modular architecture is meaningfully cleaner than the legacy UI, but `MainWindow` still carries substantial orchestration logic. That is acceptable for now, but new work should avoid making it a dumping ground for protocol-specific details that could live lower in the stack.
+`MainWindow` still carries substantial orchestration logic. That is acceptable for now, but new work should avoid making it a dumping ground for protocol-specific details that could live lower in the stack.
 
 ## Change Placement Guidelines
 
@@ -269,6 +259,5 @@ If a change touches multiple layers, try to keep each layer’s contribution nar
 High-leverage architectural improvements include:
 
 - re-enabling and modernizing automated tests
-- continuing to reduce reliance on the legacy GUI
 - extracting reusable orchestration helpers from `MainWindow` where complexity grows
 - improving protocol-specific validation consistency across the UI
