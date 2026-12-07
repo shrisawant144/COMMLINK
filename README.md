@@ -54,7 +54,7 @@ CommLink builds successfully in its current form. Its desktop interface is the m
 
 The application is organized into three main layers:
 
-- `core`: shared business logic such as formatting, file I/O, exports, logging, and history management
+- `core`: shared business logic such as formatting, framing, file I/O, exports, workspaces, replay, and history management
 - `network`: protocol-specific client/server implementations
 - `ui`: the modular desktop interface
 
@@ -199,7 +199,7 @@ See [Platform Packaging](docs/platform-packaging.md) to build the Windows single
 
 - [Documentation Home](docs/README.md)
 - [Quick Start](docs/quick-start.md)
-- [User Guide](docs/user-guide-simple.md)
+- [User Guide](docs/user-guide.md)
 - [Developer Guide](docs/developer-guide.md)
 - [Platform Packaging](docs/platform-packaging.md)
 - [Architecture](docs/ARCHITECTURE.md)
@@ -211,8 +211,7 @@ See [Platform Packaging](docs/platform-packaging.md) to build the Windows single
 
 Current high-value improvement areas for the project:
 
-- Re-enable and modernize automated tests
-- Continue converging on the modular UI as the primary code path
+- Move remaining orchestration out of `MainWindow` into focused controllers
 - Strengthen protocol-level validation and UX consistency
 - Expand contributor and API documentation
 

@@ -31,9 +31,10 @@ CommLink is a simple tool for testing network communication. Think of it as a un
 - **View**: Response in Client Received tab
 
 ### 3. WebSocket Chat
-- **Connect**: Connection Panel → WebSocket → URL: ws://echo.websocket.org → Connect
+- **Server**: Server Panel → WebSocket Server → Port 8080 → Start Server
+- **Connect**: Connection Panel → WebSocket → URL: ws://127.0.0.1:8080 → Connect
 - **Send**: Message Panel → `{"message": "Hello!"}` → Send
-- **View**: Real-time responses in Client Received tab
+- **View**: Messages appear in Server Received (server) and Client Received (client)
 
 ### 4. View History
 - **Display Panel → History tab** → Search and filter messages
@@ -47,5 +48,6 @@ CommLink is a simple tool for testing network communication. Think of it as a un
 
 ## Need Help?
 - Check the **Logs tab** for errors
-- Use **File → Load** to import saved messages
-- Switch themes in **View → Theme**
+- Use **Load** (Ctrl+O) in the Message panel to import a saved payload
+- Switch themes in **View → Appearance**
+- Read the full [User Guide](user-guide.md)

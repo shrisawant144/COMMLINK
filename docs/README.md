@@ -13,7 +13,7 @@ The goal of this documentation is to support three audiences:
 ### If you want to run the app
 
 - [Quick Start](quick-start.md)
-- [User Guide](user-guide-simple.md)
+- [User Guide](user-guide.md)
 - [FAQ](faq.md)
 
 ### If you want to understand the codebase
@@ -33,7 +33,7 @@ The goal of this documentation is to support three audiences:
 ### Product and usage
 
 - `quick-start.md`
-- `user-guide-simple.md`
+- `user-guide.md`
 - `learning-guide.md`
 - `faq.md`
 - `Keyboard_Shortcuts_Reference.md`

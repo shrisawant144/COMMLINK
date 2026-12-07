@@ -85,7 +85,7 @@ CommLink automatically scales for:
 **Need More Help?**
 - Press **F1** in the application
 - Hover over controls for tooltips
-- Check the User Guide in docs/user-guide.md
+- Check the [User Guide](user-guide.md)
 
 ---
 
